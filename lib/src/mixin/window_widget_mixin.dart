@@ -5,6 +5,7 @@ import 'package:window_manager/window_manager.dart';
 
 import '../config/ui_config.dart';
 import '../service/windows_service.dart';
+import '../widget/eh_alert_dialog.dart';
 
 mixin WindowWidgetMixin<T extends StatefulWidget> on State<T>, WindowListener {
   final FocusNode focusNode = FocusNode();
@@ -25,6 +26,20 @@ mixin WindowWidgetMixin<T extends StatefulWidget> on State<T>, WindowListener {
   void dispose() {
     super.dispose();
     windowManager.removeListener(this);
+  }
+
+  /// Ask for confirmation before closing, to avoid accidental clicks on the X.
+  Future<void> _confirmClose(BuildContext context) async {
+    bool? result = await showDialog(
+      context: context,
+      builder: (_) => const EHDialog(
+        title: '退出 JHenTai?',
+        content: '确定要关闭窗口吗？',
+      ),
+    );
+    if (result == true) {
+      await windowManager.close();
+    }
   }
 
   @override
@@ -118,7 +133,7 @@ mixin WindowWidgetMixin<T extends StatefulWidget> on State<T>, WindowListener {
                       WindowCaptionButton.unmaximize(brightness: titleBarBrightness ?? Theme.of(context).brightness, onPressed: windowManager.unmaximize),
                     if (!windowService.isMaximized)
                       WindowCaptionButton.maximize(brightness: titleBarBrightness ?? Theme.of(context).brightness, onPressed: windowManager.maximize),
-                    WindowCaptionButton.close(brightness: titleBarBrightness ?? Theme.of(context).brightness, onPressed: windowManager.close),
+                    WindowCaptionButton.close(brightness: titleBarBrightness ?? Theme.of(context).brightness, onPressed: () => _confirmClose(context)),
                   ],
                 ),
         ),

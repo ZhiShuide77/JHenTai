@@ -129,6 +129,7 @@ class MyApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     Widget app = GetMaterialApp(
+      debugShowCheckedModeBanner: false,
       title: 'JHenTai',
       themeMode: styleSetting.themeMode.value,
       theme: ThemeConfig.theme(styleSetting.lightThemeColor.value, Brightness.light),

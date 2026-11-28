@@ -434,6 +434,9 @@ class ReadPageLogic extends GetxController with WidgetsBindingObserver, GalleryI
 
     state.images[index] = image;
     state.parseImageUrlStates[index] = LoadingState.success;
+    /// NOTE: url parsed != image loaded. Do NOT reset _autoReloadCounts here,
+    /// otherwise a dead H@H node would be re-tried forever at attempt 1.
+    _loadStartTimes.remove(index);
     updateSafely(['$onlineImageId::$index']);
   }
 
@@ -455,6 +458,52 @@ class ReadPageLogic extends GetxController with WidgetsBindingObserver, GalleryI
     state.images[index] = null;
     beginToParseImageUrl(index, true, reloadKey: reloadKey);
     updateSafely(['$onlineImageId::$index']);
+  }
+
+  /// Auto re-parse image url on failure (dead H@H node).
+  /// Mirrors the download module's behaviour: a failed image gets a fresh
+  /// H@H node instead of waiting for the user to tap retry manually.
+  final Map<int, int> _autoReloadCounts = {};
+  final Set<int> _autoReloadScheduled = {};
+  final Map<int, DateTime> _loadStartTimes = {};
+
+  /// Detect a stalled image: no bytes received for several seconds (the
+  /// progress bar sits at 1%). Force a re-parse so a healthy H@H node is used.
+  bool checkStalledLoad(int index, double progress) {
+    if (progress >= 0.05) {
+      _loadStartTimes.remove(index);
+      return false;
+    }
+    final now = DateTime.now();
+    final start = _loadStartTimes.putIfAbsent(index, () => now);
+    if (now.difference(start).inMilliseconds < 5000) {
+      return false;
+    }
+    _loadStartTimes.remove(index);
+    log.debug('Image load stalled at ${(progress * 100).toInt()}%, index: $index, force re-parse');
+    autoReloadImageOnFailure(index);
+    return true;
+  }
+
+  /// called when the image is truly displayed (not just url parsed)
+  void resetAutoReloadCount(int index) {
+    _autoReloadCounts.remove(index);
+    _loadStartTimes.remove(index);
+  }
+
+  void autoReloadImageOnFailure(int index) {
+    if (!_autoReloadScheduled.add(index)) {
+      return;
+    }
+    final int count = _autoReloadCounts[index] ?? 0;
+    if (count >= 8) {
+      return;
+    }
+    _autoReloadCounts[index] = count + 1;
+    log.debug('Auto re-parse image url after load failure, index: $index, attempt: ${count + 1}');
+    reloadImage(index);
+    /// release the guard after a while to avoid duplicate triggers in one frame
+    Future.delayed(const Duration(seconds: 2), () => _autoReloadScheduled.remove(index));
   }
 
   void listen2VolumeKeys() {

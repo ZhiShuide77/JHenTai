@@ -13,6 +13,7 @@ import '../../../../service/gallery_download/gallery_download_service.dart';
 import '../../../../service/super_resolution_service.dart';
 import '../../../../service/log.dart';
 import '../../../../widget/eh_image.dart';
+import '../../../../widget/eh_thumbnail.dart';
 import '../../../../widget/icon_text_button.dart';
 import '../../../../widget/loading_state_indicator.dart';
 import '../../read_page_logic.dart';
@@ -173,7 +174,44 @@ abstract class BaseLayout extends StatelessWidget {
   }
 
   /// loading for online mode
+  /// show the already-cached thumbnail as a placeholder while the full image is loading
   Widget _loadingProgressWidgetBuilder(int index, double progress) {
+    /// if no bytes arrive for a while (stuck at 1%), force a fresh H@H node
+    if (progress < 0.05) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        logic.readPageLogic.checkStalledLoad(index, progress);
+      });
+    }
+
+    final thumbnail = index < readPageState.thumbnails.length ? readPageState.thumbnails[index] : null;
+
+    if (thumbnail != null) {
+      return Stack(
+        alignment: Alignment.center,
+        children: [
+          Opacity(
+            opacity: 0.55,
+            child: EHThumbnail(
+              thumbnail: thumbnail,
+              containerWidth: logic.readPageState.imageContainerSizes[index]?.width ?? logic.getPlaceHolderSize(index).width,
+              containerHeight: logic.readPageState.imageContainerSizes[index]?.height ?? logic.getPlaceHolderSize(index).height,
+            ),
+          ),
+          Positioned(
+            bottom: 8,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(12)),
+              child: Text(
+                '${(progress * 100).toInt()}%',
+                style: const TextStyle(color: Colors.white, fontSize: 11),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
@@ -188,7 +226,12 @@ abstract class BaseLayout extends StatelessWidget {
   Widget _failedWidgetBuilder(int index, ExtendedImageState state) {
     log.warning('online image widget build failed', state.lastException);
 
-    return Column(
+    /// automatically re-parse the image url to get a fresh H@H node
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      logic.readPageLogic.autoReloadImageOnFailure(index);
+    });
+
+    Widget errorContent = Column(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
         IconTextButton(
@@ -199,10 +242,34 @@ abstract class BaseLayout extends StatelessWidget {
         Text((index + 1).toString()),
       ],
     );
+
+    final thumbnail = index < readPageState.thumbnails.length ? readPageState.thumbnails[index] : null;
+    if (thumbnail == null) {
+      return errorContent;
+    }
+
+    /// show the cached thumbnail behind the retry button on failure
+    return Stack(
+      alignment: Alignment.center,
+      children: [
+        Opacity(
+          opacity: 0.35,
+          child: EHThumbnail(
+            thumbnail: thumbnail,
+            containerWidth: logic.readPageState.imageContainerSizes[index]?.width ?? logic.getPlaceHolderSize(index).width,
+            containerHeight: logic.readPageState.imageContainerSizes[index]?.height ?? logic.getPlaceHolderSize(index).height,
+          ),
+        ),
+        errorContent,
+      ],
+    );
   }
 
   /// completed for online mode
   Widget? completedWidgetBuilderCallBack(int index, ExtendedImageState state) {
+    /// image is truly loaded: reset the auto-reload counter for this page
+    logic.readPageLogic.resetAutoReloadCount(index);
+
     if (state.extendedImageInfo == null || logic.readPageState.imageContainerSizes[index] != null) {
       return null;
     }
